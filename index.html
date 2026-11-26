@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b3d35">
+<title>VoceTesto</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: amichevole, pratico, da usare con il pollice
+   IDEA: un vocale di WhatsApp che diventa una bolla di testo, e viceversa
+   PICTURE: la bolla del vocale con la forma d'onda è il pannello di lavoro stesso
+   COLOUR: verde petrolio profondo, crema chiara delle chat, accento lime
+   TYPE/LAYOUT: Figtree; una colonna, due schede in alto, controlli grandi */
+:root{color-scheme:light dark;--bg:light-dark(#efeae2,#0b141a);--panel:light-dark(#ffffff,#1f2c33);--ink:light-dark(#10231f,#e9edef);--soft:light-dark(#5b6b67,#9fb0b6);--brand:#0b3d35;--brand2:light-dark(#d9fdd3,#005c4b);--accent:#25d366;--line:light-dark(#dcd6cc,#2b3a42)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--brand);color:#fff;padding:18px max(5vw,16px) 0}
+header h1{margin:0;font-size:26px;line-height:1.1;font-weight:800}
+header p{margin:4px 0 14px;opacity:.8;font-size:15px}
+.tabs{display:flex;gap:4px}
+.tabs button{flex:1;background:none;border:0;color:#fff;opacity:.7;font:600 16px Figtree,sans-serif;padding:12px 8px;border-bottom:3px solid transparent;cursor:pointer;min-height:48px}
+.tabs button[aria-selected=true]{opacity:1;border-color:var(--accent)}
+main{max-width:720px;margin:0 auto;padding:20px max(4vw,14px) 60px}
+.view[hidden]{display:none}
+.bubble{background:var(--brand2);border-radius:18px 18px 18px 4px;padding:18px;box-shadow:0 1px 2px rgba(0,0,0,.15)}
+.drop{display:flex;align-items:center;gap:14px;cursor:pointer}
+.play{flex:none;width:56px;height:56px;border-radius:50%;background:var(--brand);display:grid;place-items:center}
+.play svg{width:26px;height:26px;fill:#fff}
+.wave{flex:1;height:44px;display:flex;align-items:center;gap:3px}
+.wave i{flex:1;background:var(--soft);border-radius:2px;opacity:.55}
+.drop.ready .wave i{background:var(--accent);opacity:1}
+.drop small{display:block;color:var(--soft);font-size:14px;margin-top:6px}
+.hint{font-size:14px;color:var(--soft);margin:10px 2px 0}
+.card{background:var(--panel);border-radius:16px;padding:16px;margin-top:16px;border:1px solid var(--line)}
+label{font-weight:600;font-size:15px;display:block;margin-bottom:6px}
+select,textarea,input[type=range]{width:100%;font:16px Figtree,sans-serif;color:var(--ink)}
+select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}
+textarea{min-height:220px;resize:vertical;line-height:1.5}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media(max-width:480px){.row{grid-template-columns:minmax(0,1fr)}}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.btn{flex:1 1 140px;min-height:50px;border-radius:25px;border:0;font:600 16px Figtree,sans-serif;cursor:pointer;background:var(--brand);color:#fff;padding:0 18px}
+.btn.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,select:focus-visible,textarea:focus-visible,.tabs button:focus-visible,.drop:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.status{margin-top:14px;font-size:15px;color:var(--soft);min-height:1.5em}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
+.bar[hidden]{display:none}
+.bar b{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.out{white-space:pre-wrap;font-size:17px;line-height:1.6;min-height:80px}
+.out:empty::before{content:"Il testo trascritto comparirà qui.";color:var(--soft)}
+.reading mark{background:var(--brand2);color:inherit;border-radius:4px}
+.meta{display:flex;justify-content:space-between;font-size:14px;color:var(--soft);margin-top:6px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111b21;color:#fff;padding:10px 18px;border-radius:20px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+details{margin-top:22px;color:var(--soft);font-size:15px}
+summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:44px;display:flex;align-items:center}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@keyframes pulse{50%{transform:scaleY(.4)}}
+.busy .wave i{animation:pulse 1s ease-in-out infinite}
+</style>
+</head>
+<body>
+<header>
+  <h1>VoceTesto</h1>
+  <p>Vocali in testo, testo in voce</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-a" aria-selected="true" data-v="v-a">Audio → Testo</button>
+    <button role="tab" id="t-b" aria-selected="false" data-v="v-b">Testo → Audio</button>
+  </div>
+</header>
+
+<main>
+  <section class="view" id="v-a">
+    <div class="bubble">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Scegli un file audio">
+        <div class="play"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></div>
+        <div style="flex:1">
+          <div class="wave" id="wave"></div>
+          <small id="fname">Tocca per scegliere un vocale (.opus, .ogg, .m4a, .mp3…)</small>
+        </div>
+      </div>
+      <input type="file" id="file" accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav,.aac,.amr,video/*" hidden>
+    </div>
+    <p class="hint">Da WhatsApp: tieni premuto il vocale → Condividi → VoceTesto (su Android, dopo aver installato l'app).</p>
+
+    <div class="card">
+      <div class="row">
+        <div><label for="lang">Lingua dell'audio</label>
+          <select id="lang"><option value="italian">Italiano</option><option value="">Rileva da sola</option><option value="english">Inglese</option><option value="spanish">Spagnolo</option><option value="french">Francese</option><option value="german">Tedesco</option><option value="portuguese">Portoghese</option><option value="romanian">Rumeno</option><option value="arabic">Arabo</option></select></div>
+        <div><label for="model">Qualità</label>
+          <select id="model"><option value="onnx-community/whisper-base">Veloce (≈80 MB)</option><option value="onnx-community/whisper-small">Precisa (≈250 MB)</option></select></div>
+      </div>
+      <div class="btns"><button class="btn" id="go" disabled>Trascrivi</button></div>
+      <div class="status" id="st">Il modello si scarica solo la prima volta, poi funziona anche offline.</div>
+      <div class="bar" id="bar" hidden><b id="barb"></b></div>
+    </div>
+
+    <div class="card">
+      <label>Testo</label>
+      <div class="out" id="out" contenteditable="true" spellcheck="false"></div>
+      <div class="btns">
+        <button class="btn" id="copy" disabled>Copia</button>
+        <button class="btn alt" id="share" disabled>Condividi</button>
+        <button class="btn alt" id="toTts" disabled>Leggilo ad alta voce</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-b" hidden>
+    <div class="card" style="margin-top:0">
+      <label for="txt">Incolla il testo</label>
+      <textarea id="txt" placeholder="Incolla qui un testo anche lunghissimo…"></textarea>
+      <div class="meta"><span id="cnt">0 caratteri</span><span id="dur"></span></div>
+      <div class="row" style="margin-top:14px">
+        <div><label for="voice">Voce</label><select id="voice"></select></div>
+        <div><label for="rate">Velocità: <span id="rv">1.0×</span></label><input type="range" id="rate" min="0.6" max="1.8" step="0.1" value="1"></div>
+      </div>
+      <div class="btns">
+        <button class="btn" id="speak">▶ Ascolta</button>
+        <button class="btn alt" id="pause" disabled>Pausa</button>
+        <button class="btn alt" id="stop" disabled>Stop</button>
+      </div>
+      <div class="status" id="st2"></div>
+    </div>
+    <div class="card reading" id="readbox" hidden><label>In lettura</label><div class="out" id="reading"></div></div>
+  </section>
+
+  <details>
+    <summary>Come funziona</summary>
+    <p>La trascrizione usa Whisper direttamente sul telefono: l'audio non viene inviato a nessun server. La prima volta scarica il modello (serve connessione), poi resta salvato. Un vocale di 1 minuto richiede in genere da 10 secondi a un minuto, in base al telefono.</p>
+    <p>La lettura usa le voci di sintesi del tuo telefono. Per più voci italiane: su Android vai in Impostazioni → Sintesi vocale e installa i dati vocali in italiano; su iPhone, Impostazioni → Accessibilità → Contenuto letto ad alta voce → Voci.</p>
+  </details>
+</main>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const toast = m => { const t=$('toast'); t.textContent=m; t.classList.add('on'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('on'),2200); };
+
+// --- tabs
+const tabs=[...document.querySelectorAll('.tabs button')];
+const show = id => tabs.forEach(b=>{const on=b.dataset.v===id;b.setAttribute('aria-selected',on);$(b.dataset.v).hidden=!on;});
+tabs.forEach(b=>b.onclick=()=>show(b.dataset.v));
+
+// --- service worker (offline + share target)
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+// --- waveform
+const wave=$('wave'); const bars=[...Array(36)].map((_,i)=>`<i style="height:${18+Math.round(Math.abs(Math.sin(i*1.7))*70+ (i%5)*4)}%"></i>`).join(''); wave.innerHTML=bars;
+
+// --- audio → text
+let audioFile=null, worker=null, busy=false;
+const setFile = f => { audioFile=f; $('fname').textContent=f.name||'Vocale condiviso'; $('drop').classList.add('ready'); $('go').disabled=false; $('st').textContent='Pronto. Premi Trascrivi.'; };
+$('drop').onclick=()=>$('file').click();
+$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click();}};
+$('file').onchange=e=>{ if(e.target.files[0]) setFile(e.target.files[0]); };
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{e.preventDefault(); const f=e.dataTransfer.files[0]; if(f){show('v-a'); setFile(f);} });
+
+try{ const s=localStorage.getItem('vt-model'); if(s) $('model').value=s; const l=localStorage.getItem('vt-lang'); if(l!==null) $('lang').value=l; }catch{}
+$('model').onchange=()=>{try{localStorage.setItem('vt-model',$('model').value)}catch{}};
+$('lang').onchange=()=>{try{localStorage.setItem('vt-lang',$('lang').value)}catch{}};
+
+async function decode(file){
+  const buf=await file.arrayBuffer();
+  const Ctx=window.AudioContext||window.webkitAudioContext;
+  let ctx;
+  try{ ctx=new Ctx({sampleRate:16000}); }catch{ ctx=new Ctx(); }
+  const ab=await new Promise((res,rej)=>{ const p=ctx.decodeAudioData(buf,res,rej); if(p&&p.then) p.then(res,rej); });
+  ctx.close?.();
+  // mixdown + resample to 16 kHz
+  let data=ab.numberOfChannels>1 ? ab.getChannelData(0).map((v,i)=>(v+ab.getChannelData(1)[i])/2) : ab.getChannelData(0);
+  if(ab.sampleRate!==16000){
+    const off=new OfflineAudioContext(1,Math.ceil(ab.duration*16000),16000);
+    const src=off.createBufferSource(); const b=off.createBuffer(1,data.length,ab.sampleRate); b.copyToChannel(data,0); src.buffer=b; src.connect(off.destination); src.start();
+    data=(await off.startRendering()).getChannelData(0);
+  }
+  return {data, duration:ab.duration};
+}
+
+function getWorker(){
+  if(worker) return worker;
+  worker=new Worker('worker.js',{type:'module'});
+  return worker;
+}
+
+$('go').onclick=async()=>{
+  if(!audioFile||busy) return;
+  busy=true; $('go').disabled=true; $('drop').classList.add('busy');
+  $('st').textContent='Leggo l\'audio…';
+  let audio;
+  try{ audio=await decode(audioFile); }
+  catch(e){ $('st').textContent='Non riesco a leggere questo formato audio su questo browser. Prova con Chrome, oppure converti il file in .mp3/.m4a.'; busy=false; $('go').disabled=false; $('drop').classList.remove('busy'); return; }
+  const mins=Math.max(1,Math.round(audio.duration/60));
+  const w=getWorker(); const t0=Date.now(); const files={};
+  $('out').textContent='';
+  w.onmessage=({data:m})=>{
+    if(m.type==='progress'){
+      files[m.file]=m; let L=0,T=0; for(const k in files){L+=files[k].loaded||0;T+=files[k].total||0;}
+      $('bar').hidden=false; $('barb').style.width=(T?L/T*100:0)+'%';
+      $('st').textContent=`Scarico il modello (solo la prima volta)… ${T?Math.round(L/1048576)+' / '+Math.round(T/1048576)+' MB':''}`;
+    } else if(m.type==='ready'){
+      $('bar').hidden=true; $('st').textContent=`Trascrivo ${Math.round(audio.duration)} secondi di audio…`;
+      w.tick=setInterval(()=>$('st').textContent=`Trascrivo… ${Math.round((Date.now()-t0)/1000)} s`,1000);
+    } else if(m.type==='partial'){
+      $('out').textContent=m.text;
+    } else if(m.type==='done'){
+      clearInterval(w.tick); $('out').textContent=m.text.trim();
+      $('st').textContent=`Fatto in ${Math.round((Date.now()-t0)/1000)} s.`; end(true);
+    } else if(m.type==='error'){
+      clearInterval(w.tick); $('bar').hidden=true; $('st').textContent='Errore: '+m.message+'. Controlla la connessione (serve per il primo download) e riprova.'; end(false);
+    }
+  };
+  w.postMessage({audio:audio.data, model:$('model').value, language:$('lang').value},[audio.data.buffer]);
+};
+function end(ok){ busy=false; $('go').disabled=false; $('drop').classList.remove('busy'); const has=!!$('out').textContent.trim(); ['copy','share','toTts'].forEach(id=>$(id).disabled=!has); if(ok&&has) $('out').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+$('out').oninput=()=>{const has=!!$('out').textContent.trim(); ['copy','share','toTts'].forEach(id=>$(id).disabled=!has);};
+
+$('copy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('out').textContent); toast('Testo copiato'); }catch{ const r=document.createRange(); r.selectNodeContents($('out')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selezionato: copia a mano'); } };
+$('share').onclick=async()=>{ const text=$('out').textContent; if(navigator.share){ try{ await navigator.share({text}); }catch{} } else { $('copy').click(); } };
+$('toTts').onclick=()=>{ $('txt').value=$('out').textContent; count(); show('v-b'); };
+
+// --- shared file / text arriving from WhatsApp (share target)
+(async()=>{
+  const q=new URLSearchParams(location.search);
+  if(q.has('shared')){
+    try{
+      const c=await caches.open('vt-share'); const r=await c.match('shared-file'); const tr=await c.match('shared-text');
+      if(r){ const b=await r.blob(); const n=decodeURIComponent(r.headers.get('x-name')||'vocale.opus'); setFile(new File([b],n,{type:b.type})); show('v-a'); await c.delete('shared-file'); }
+      else if(tr){ $('txt').value=await tr.text(); count(); show('v-b'); await c.delete('shared-text'); }
+    }catch{}
+    history.replaceState(null,'',location.pathname);
+  }
+})();
+
+// --- text → speech
+const synth=window.speechSynthesis; let voices=[], chunks=[], idx=0, speaking=false, paused=false;
+function loadVoices(){
+  if(!synth) return;
+  voices=synth.getVoices().slice().sort((a,b)=>(b.lang.startsWith('it')-a.lang.startsWith('it'))||a.lang.localeCompare(b.lang));
+  let saved=''; try{saved=localStorage.getItem('vt-voice')||''}catch{}
+  $('voice').innerHTML=voices.map((v,i)=>`<option value="${i}">${esc(v.name)} (${esc(v.lang)})</option>`).join('')||'<option>Voce predefinita</option>';
+  const si=voices.findIndex(v=>v.name===saved); if(si>=0) $('voice').value=si;
+}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if(synth){ loadVoices(); synth.onvoiceschanged=loadVoices; } else { $('st2').textContent='Questo browser non supporta la lettura vocale.'; $('speak').disabled=true; }
+$('voice').onchange=()=>{try{localStorage.setItem('vt-voice',voices[$('voice').value]?.name||'')}catch{}};
+$('rate').oninput=()=>{ $('rv').textContent=(+$('rate').value).toFixed(1)+'×'; count(); };
+
+function count(){ const t=$('txt').value; const w=(t.match(/\S+/g)||[]).length; $('cnt').textContent=t.length.toLocaleString('it')+' caratteri'; const m=w/(150*+$('rate').value); $('dur').textContent=w?'≈ '+(m<1?Math.max(1,Math.round(m*60))+' s':Math.round(m)+' min')+' di ascolto':''; }
+$('txt').oninput=count;
+try{ const d=localStorage.getItem('vt-text'); if(d) {$('txt').value=d; count();} }catch{}
+$('txt').addEventListener('change',()=>{try{localStorage.setItem('vt-text',$('txt').value.slice(0,50000))}catch{}});
+
+function split(text){
+  const parts=text.replace(/\s+/g,' ').match(/[^.!?;:\n]+[.!?;:]*\s*/g)||[];
+  const out=[]; let cur='';
+  for(const p of parts){ if((cur+p).length>220&&cur){out.push(cur.trim());cur='';} if(p.length>220){ for(const w of p.split(' ')){ if((cur+' '+w).length>220){out.push(cur.trim());cur='';} cur+=w+' '; } } else cur+=p; }
+  if(cur.trim()) out.push(cur.trim()); return out;
+}
+function render(){ $('reading').innerHTML=chunks.map((c,i)=>i===idx?`<mark>${esc(c)}</mark>`:esc(c)).join(' '); $('reading').querySelector('mark')?.scrollIntoView({block:'nearest',behavior:'smooth'}); }
+function next(){
+  if(!speaking) return;
+  if(idx>=chunks.length){ stop(); $('st2').textContent='Lettura finita.'; return; }
+  render();
+  const u=new SpeechSynthesisUtterance(chunks[idx]); const v=voices[$('voice').value];
+  if(v){u.voice=v;u.lang=v.lang;} else u.lang='it-IT';
+  u.rate=+$('rate').value;
+  u.onend=()=>{ if(speaking&&!paused){ idx++; next(); } };
+  u.onerror=e=>{ if(e.error!=='interrupted'&&e.error!=='canceled'){ $('st2').textContent='Errore della voce: '+e.error; stop(); } };
+  synth.speak(u);
+  $('st2').textContent=`Parte ${idx+1} di ${chunks.length}`;
+}
+function stop(){ speaking=false; paused=false; synth&&synth.cancel(); $('speak').textContent='▶ Ascolta'; $('pause').disabled=true; $('stop').disabled=true; $('pause').textContent='Pausa'; }
+$('speak').onclick=()=>{
+  const t=$('txt').value.trim(); if(!t){ toast('Incolla prima un testo'); $('txt').focus(); return; }
+  stop(); chunks=split(t); idx=0; speaking=true; $('readbox').hidden=false; $('pause').disabled=false; $('stop').disabled=false; $('speak').textContent='↺ Ricomincia'; next();
+};
+$('pause').onclick=()=>{
+  if(!speaking) return;
+  if(!paused){ paused=true; synth.cancel(); $('pause').textContent='Riprendi'; $('st2').textContent='In pausa'; }
+  else { paused=false; $('pause').textContent='Pausa'; next(); }
+};
+$('stop').onclick=()=>{ stop(); $('st2').textContent='Fermato.'; };
+count();
+}
+</script>
+</body>
+</html>
