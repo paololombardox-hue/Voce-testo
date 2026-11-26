@@ -47,7 +47,7 @@ textarea{min-height:220px;resize:vertical;line-height:1.5}
 .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .btn{flex:1 1 140px;min-height:50px;border-radius:25px;border:0;font:600 16px Figtree,sans-serif;cursor:pointer;background:var(--brand);color:#fff;padding:0 18px}
 .btn.alt{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
-.btn:disabled{opacity:.45;cursor:default}
+.btn[hidden]{display:none}.btn:disabled{opacity:.45;cursor:default}
 .btn:focus-visible,select:focus-visible,textarea:focus-visible,.tabs button:focus-visible,.drop:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 .status{margin-top:14px;font-size:15px;color:var(--soft);min-height:1.5em}
 .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:8px}
@@ -127,6 +127,7 @@ summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:44px;display:
         <button class="btn alt" id="pause" disabled>Pausa</button>
         <button class="btn alt" id="stop" disabled>Stop</button>
       </div>
+      <div class="btns"><button class="btn" id="mkfile" hidden>Crea file audio da inviare</button></div>
       <div class="status" id="st2"></div>
     </div>
     <div class="card reading" id="readbox" hidden><label>In lettura</label><div class="out" id="reading"></div></div>
@@ -224,11 +225,14 @@ $('go').onclick=async()=>{
 function end(ok){ busy=false; $('go').disabled=false; $('drop').classList.remove('busy'); const has=!!$('out').textContent.trim(); ['copy','share','toTts'].forEach(id=>$(id).disabled=!has); if(ok&&has) $('out').scrollIntoView({behavior:'smooth',block:'nearest'}); }
 $('out').oninput=()=>{const has=!!$('out').textContent.trim(); ['copy','share','toTts'].forEach(id=>$(id).disabled=!has);};
 
-$('copy').onclick=async()=>{ try{ await navigator.clipboard.writeText($('out').textContent); toast('Testo copiato'); }catch{ const r=document.createRange(); r.selectNodeContents($('out')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selezionato: copia a mano'); } };
-$('share').onclick=async()=>{ const text=$('out').textContent; if(navigator.share){ try{ await navigator.share({text}); }catch{} } else { $('copy').click(); } };
+const NATIVE=window.AndroidVT||null;
+if(NATIVE){ document.querySelector('.hint').textContent='Da WhatsApp: tieni premuto il vocale → Condividi → VoceTesto. Oppure tocca la bolla e scegli il file.'; }
+const copyText=async t=>{ if(NATIVE){ NATIVE.copy(t); return; } try{ await navigator.clipboard.writeText(t); toast('Testo copiato'); }catch{ const r=document.createRange(); r.selectNodeContents($('out')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Selezionato: copia a mano'); } };
+$('copy').onclick=()=>copyText($('out').textContent);
+$('share').onclick=async()=>{ const text=$('out').textContent; if(NATIVE){ NATIVE.shareText(text); } else if(navigator.share){ try{ await navigator.share({text}); }catch{} } else { copyText(text); } };
 $('toTts').onclick=()=>{ $('txt').value=$('out').textContent; count(); show('v-b'); };
 
-// --- shared file / text arriving from WhatsApp (share target)
+// --- shared file / text arriving from WhatsApp (share target web)
 (async()=>{
   const q=new URLSearchParams(location.search);
   if(q.has('shared')){
@@ -240,18 +244,31 @@ $('toTts').onclick=()=>{ $('txt').value=$('out').textContent; count(); show('v-b
     history.replaceState(null,'',location.pathname);
   }
 })();
+// --- shared from the Android app
+window.vtNativeShared=()=>{
+  if(!NATIVE) return;
+  let s; try{ s=JSON.parse(NATIVE.takeShared()||'null'); }catch{ s=null; }
+  if(!s) return;
+  if(s.b64){ const bin=atob(s.b64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); setFile(new File([u],s.name||'vocale.opus',{type:s.mime||'audio/ogg'})); show('v-a'); }
+  else if(s.text){ $('txt').value=s.text; count(); show('v-b'); }
+};
+if(NATIVE) setTimeout(window.vtNativeShared,0);
 
-// --- text → speech
-const synth=window.speechSynthesis; let voices=[], chunks=[], idx=0, speaking=false, paused=false;
+// --- text → speech (voce del browser oppure voce di Android nell'app)
+const synth=NATIVE?null:window.speechSynthesis; let voices=[], chunks=[], idx=0, speaking=false, paused=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function loadVoices(){
-  if(!synth) return;
-  voices=synth.getVoices().slice().sort((a,b)=>(b.lang.startsWith('it')-a.lang.startsWith('it'))||a.lang.localeCompare(b.lang));
+  if(NATIVE){ try{ voices=JSON.parse(NATIVE.voices()).map(v=>({name:v.name,lang:v.lang,label:v.lang+(v.net?' · online':'')+' · '+v.name})); }catch{ voices=[]; } }
+  else if(synth){ voices=synth.getVoices().slice().sort((a,b)=>(b.lang.startsWith('it')-a.lang.startsWith('it'))||a.lang.localeCompare(b.lang)).map(v=>({name:v.name,lang:v.lang,label:v.name+' ('+v.lang+')',v})); }
+  else return;
   let saved=''; try{saved=localStorage.getItem('vt-voice')||''}catch{}
-  $('voice').innerHTML=voices.map((v,i)=>`<option value="${i}">${esc(v.name)} (${esc(v.lang)})</option>`).join('')||'<option>Voce predefinita</option>';
+  $('voice').innerHTML=voices.map((v,i)=>`<option value="${i}">${esc(v.label)}</option>`).join('')||'<option value="">Voce predefinita</option>';
   const si=voices.findIndex(v=>v.name===saved); if(si>=0) $('voice').value=si;
 }
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-if(synth){ loadVoices(); synth.onvoiceschanged=loadVoices; } else { $('st2').textContent='Questo browser non supporta la lettura vocale.'; $('speak').disabled=true; }
+window.vtVoicesReady=loadVoices;
+if(NATIVE){ loadVoices(); $('mkfile').hidden=false; }
+else if(synth){ loadVoices(); synth.onvoiceschanged=loadVoices; }
+else { $('st2').textContent='Questo browser non supporta la lettura vocale.'; $('speak').disabled=true; }
 $('voice').onchange=()=>{try{localStorage.setItem('vt-voice',voices[$('voice').value]?.name||'')}catch{}};
 $('rate').oninput=()=>{ $('rv').textContent=(+$('rate').value).toFixed(1)+'×'; count(); };
 
@@ -267,29 +284,48 @@ function split(text){
   if(cur.trim()) out.push(cur.trim()); return out;
 }
 function render(){ $('reading').innerHTML=chunks.map((c,i)=>i===idx?`<mark>${esc(c)}</mark>`:esc(c)).join(' '); $('reading').querySelector('mark')?.scrollIntoView({block:'nearest',behavior:'smooth'}); }
+const curVoice=()=>voices[$('voice').value];
+function advance(){ if(speaking&&!paused){ idx++; next(); } }
+window.vtTtsDone=id=>{ if(+id===idx) advance(); };
+window.vtTtsError=id=>{ if(+id===idx){ $('st2').textContent='Errore della voce. Prova un\'altra voce.'; stop(); } };
 function next(){
   if(!speaking) return;
   if(idx>=chunks.length){ stop(); $('st2').textContent='Lettura finita.'; return; }
   render();
-  const u=new SpeechSynthesisUtterance(chunks[idx]); const v=voices[$('voice').value];
-  if(v){u.voice=v;u.lang=v.lang;} else u.lang='it-IT';
-  u.rate=+$('rate').value;
-  u.onend=()=>{ if(speaking&&!paused){ idx++; next(); } };
-  u.onerror=e=>{ if(e.error!=='interrupted'&&e.error!=='canceled'){ $('st2').textContent='Errore della voce: '+e.error; stop(); } };
-  synth.speak(u);
+  const v=curVoice(), rate=+$('rate').value;
+  if(NATIVE){ NATIVE.speak(chunks[idx], rate, v?v.name:'', String(idx)); }
+  else {
+    const u=new SpeechSynthesisUtterance(chunks[idx]);
+    if(v&&v.v){u.voice=v.v;u.lang=v.lang;} else u.lang='it-IT';
+    u.rate=rate;
+    u.onend=advance;
+    u.onerror=e=>{ if(e.error!=='interrupted'&&e.error!=='canceled'){ $('st2').textContent='Errore della voce: '+e.error; stop(); } };
+    synth.speak(u);
+  }
   $('st2').textContent=`Parte ${idx+1} di ${chunks.length}`;
 }
-function stop(){ speaking=false; paused=false; synth&&synth.cancel(); $('speak').textContent='▶ Ascolta'; $('pause').disabled=true; $('stop').disabled=true; $('pause').textContent='Pausa'; }
+const halt=()=>{ if(NATIVE) NATIVE.stop(); else synth&&synth.cancel(); };
+function stop(){ speaking=false; paused=false; halt(); $('speak').textContent='▶ Ascolta'; $('pause').disabled=true; $('stop').disabled=true; $('pause').textContent='Pausa'; }
 $('speak').onclick=()=>{
   const t=$('txt').value.trim(); if(!t){ toast('Incolla prima un testo'); $('txt').focus(); return; }
   stop(); chunks=split(t); idx=0; speaking=true; $('readbox').hidden=false; $('pause').disabled=false; $('stop').disabled=false; $('speak').textContent='↺ Ricomincia'; next();
 };
 $('pause').onclick=()=>{
   if(!speaking) return;
-  if(!paused){ paused=true; synth.cancel(); $('pause').textContent='Riprendi'; $('st2').textContent='In pausa'; }
+  if(!paused){ paused=true; halt(); $('pause').textContent='Riprendi'; $('st2').textContent='In pausa'; }
   else { paused=false; $('pause').textContent='Pausa'; next(); }
 };
 $('stop').onclick=()=>{ stop(); $('st2').textContent='Fermato.'; };
+
+// --- crea un file audio (solo nell'app Android)
+$('mkfile').onclick=()=>{
+  const t=$('txt').value.trim(); if(!t){ toast('Incolla prima un testo'); return; }
+  stop(); $('mkfile').disabled=true; $('st2').textContent='Creo il file audio…';
+  const v=curVoice(); NATIVE.saveAudio(JSON.stringify(split(t)), +$('rate').value, v?v.name:'');
+};
+window.vtAudioProgress=p=>{ $('st2').textContent=`Creo il file audio… ${p}%`; };
+window.vtAudioReady=()=>{ $('mkfile').disabled=false; $('st2').textContent='File audio pronto: scegli WhatsApp per inviarlo.'; };
+window.vtAudioError=m=>{ $('mkfile').disabled=false; $('st2').textContent='Non sono riuscito a creare l\'audio: '+m; };
 count();
 }
 </script>
