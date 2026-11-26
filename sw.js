@@ -1,5 +1,5 @@
 // Service worker: funzionamento offline + ricezione dei vocali condivisi da WhatsApp.
-const APP = 'vt-app-v3';
+const APP = 'vt-app-v4';
 const FILES = ['./', './index.html', './worker.js', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

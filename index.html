@@ -95,7 +95,7 @@ summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:44px;display:
         <div><label for="lang">Lingua dell'audio</label>
           <select id="lang"><option value="italian">Italiano</option><option value="">Rileva da sola</option><option value="english">Inglese</option><option value="spanish">Spagnolo</option><option value="french">Francese</option><option value="german">Tedesco</option><option value="portuguese">Portoghese</option><option value="romanian">Rumeno</option><option value="arabic">Arabo</option></select></div>
         <div><label for="model">Qualità</label>
-          <select id="model"><option value="onnx-community/whisper-base">Veloce (≈80 MB)</option><option value="onnx-community/whisper-small">Precisa (≈250 MB)</option></select></div>
+          <select id="model"><option value="onnx-community/whisper-small">Precisa, consigliata (≈450 MB)</option><option value="onnx-community/whisper-large-v3-turbo">Massima, più lenta (≈800 MB)</option><option value="onnx-community/whisper-base">Veloce, meno precisa (≈130 MB)</option></select></div>
       </div>
       <div class="btns"><button class="btn" id="go" disabled>Trascrivi</button></div>
       <div class="status" id="st">Il modello si scarica solo la prima volta, poi funziona anche offline.</div>
@@ -135,6 +135,7 @@ summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:44px;display:
 
   <details>
     <summary>Come funziona</summary>
+    <p>La trascrizione è parola per parola, senza correzioni né riassunti. Per la massima fedeltà scegli la lingua giusta e la qualità "Massima" (la prima volta scarica circa 800 MB; su telefoni con poca memoria usa "Precisa").</p>
     <p>La trascrizione usa Whisper direttamente sul telefono: l'audio non viene inviato a nessun server. La prima volta scarica il modello (serve connessione), poi resta salvato. Un vocale di 1 minuto richiede in genere da 10 secondi a un minuto, in base al telefono.</p>
     <p>La lettura usa le voci di sintesi del tuo telefono. Per più voci italiane: su Android vai in Impostazioni → Sintesi vocale e installa i dati vocali in italiano; su iPhone, Impostazioni → Accessibilità → Contenuto letto ad alta voce → Voci.</p>
   </details>
@@ -166,8 +167,8 @@ $('file').onchange=e=>{ if(e.target.files[0]) setFile(e.target.files[0]); };
 document.addEventListener('dragover',e=>e.preventDefault());
 document.addEventListener('drop',e=>{e.preventDefault(); const f=e.dataTransfer.files[0]; if(f){show('v-a'); setFile(f);} });
 
-try{ const s=localStorage.getItem('vt-model'); if(s) $('model').value=s; const l=localStorage.getItem('vt-lang'); if(l!==null) $('lang').value=l; }catch{}
-$('model').onchange=()=>{try{localStorage.setItem('vt-model',$('model').value)}catch{}};
+try{ const s=localStorage.getItem('vt-model2'); if(s) $('model').value=s; const l=localStorage.getItem('vt-lang'); if(l!==null) $('lang').value=l; }catch{}
+$('model').onchange=()=>{try{localStorage.setItem('vt-model2',$('model').value)}catch{}};
 $('lang').onchange=()=>{try{localStorage.setItem('vt-lang',$('lang').value)}catch{}};
 
 async function decode(file){
@@ -184,6 +185,10 @@ async function decode(file){
     const src=off.createBufferSource(); const b=off.createBuffer(1,data.length,ab.sampleRate); b.copyToChannel(data,0); src.buffer=b; src.connect(off.destination); src.start();
     data=(await off.startRendering()).getChannelData(0);
   }
+  // normalizza il volume: i vocali bassi vengono riconosciuti meglio
+  let peak=0; for(let i=0;i<data.length;i++){ const a=Math.abs(data[i]); if(a>peak) peak=a; }
+  if(peak>0.001&&peak<0.9){ const g=0.95/peak; data=Float32Array.from(data,v=>v*g); }
+  else data=Float32Array.from(data);
   return {data, duration:ab.duration};
 }
 
@@ -203,6 +208,7 @@ $('go').onclick=async()=>{
   const mins=Math.max(1,Math.round(audio.duration/60));
   const w=getWorker(); const t0=Date.now(); const files={};
   $('out').textContent='';
+  w.onerror=()=>{ clearInterval(w.tick); worker=null; $('bar').hidden=true; $('st').textContent='Il telefono ha esaurito la memoria. Scegli la qualità "Precisa" e riprova.'; end(false); };
   w.onmessage=({data:m})=>{
     if(m.type==='progress'){
       files[m.file]=m; let L=0,T=0; for(const k in files){L+=files[k].loaded||0;T+=files[k].total||0;}
@@ -220,7 +226,7 @@ $('go').onclick=async()=>{
       clearInterval(w.tick); $('bar').hidden=true; $('st').textContent='Errore: '+m.message+'. Controlla la connessione (serve per il primo download) e riprova.'; end(false);
     }
   };
-  w.postMessage({audio:audio.data, model:$('model').value, language:$('lang').value},[audio.data.buffer]);
+  w.postMessage({audio:audio.data, duration:audio.duration, model:$('model').value, language:$('lang').value},[audio.data.buffer]);
 };
 function end(ok){ busy=false; $('go').disabled=false; $('drop').classList.remove('busy'); const has=!!$('out').textContent.trim(); ['copy','share','toTts'].forEach(id=>$(id).disabled=!has); if(ok&&has) $('out').scrollIntoView({behavior:'smooth',block:'nearest'}); }
 $('out').oninput=()=>{const has=!!$('out').textContent.trim(); ['copy','share','toTts'].forEach(id=>$(id).disabled=!has);};
